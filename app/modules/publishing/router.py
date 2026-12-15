@@ -1,3 +1,3 @@
 from fastapi import APIRouter
 
-router = APIRouter(prefix="/posts", tags=["publishing"])
+router = APIRouter(prefix="/publishing", tags=["publishing"])

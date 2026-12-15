@@ -1,0 +1,173 @@
+import asyncio
+import logging
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.exceptions import (
+    EmailAlreadyRegisteredError,
+    InvalidCredentialsError,
+    InvalidOtpError,
+    InvalidResetTokenError,
+    OtpExpiredError,
+    TooManyOtpAttemptsError,
+    UserNotFoundError,
+)
+from app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    hash_password,
+    verify_password,
+)
+from app.integrations.email.sender import EmailSendError, send_password_reset_otp_email
+from app.modules.auth import repository as otp_repository
+from app.modules.auth.otp import generate_otp_code, hash_otp_code, verify_otp_code
+from app.modules.auth.schemas import (
+    ForgotPasswordRequest,
+    LoginRequest,
+    ResetPasswordRequest,
+    SignupRequest,
+    TokenResponse,
+    UserPublic,
+    VerifyOtpRequest,
+    VerifyOtpResponse,
+)
+from app.modules.users import repository as user_repository
+from app.modules.users.models import User
+
+_RESET_TOKEN_TYPE = "password_reset"
+_MAX_OTP_ATTEMPTS = 5
+
+logger = logging.getLogger(__name__)
+
+
+def _to_token_response(user: User) -> TokenResponse:
+    return TokenResponse(
+        access_token=create_access_token(str(user.id)),
+        refresh_token=create_refresh_token(str(user.id)),
+        user=UserPublic(id=str(user.id), name=user.name, email=user.email),
+    )
+
+
+async def signup(db: AsyncSession, payload: SignupRequest) -> TokenResponse:
+    existing = await user_repository.get_by_email(db, payload.email)
+    if existing is not None:
+        raise EmailAlreadyRegisteredError("An account with this email already exists")
+
+    user = await user_repository.create_user(
+        db,
+        name=payload.full_name,
+        email=payload.email,
+        password_hash=hash_password(payload.password),
+    )
+    await db.commit()
+    return _to_token_response(user)
+
+
+async def login(db: AsyncSession, payload: LoginRequest) -> TokenResponse:
+    user = await user_repository.get_by_email(db, payload.email)
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise InvalidCredentialsError("Incorrect email or password")
+    return _to_token_response(user)
+
+
+async def forgot_password(db: AsyncSession, payload: ForgotPasswordRequest) -> None:
+    user = await user_repository.get_by_email(db, payload.email)
+    if user is None:
+        # Do not reveal whether the email exists; the caller always sees success.
+        return
+
+    code = generate_otp_code()
+    await otp_repository.create_otp(
+        db,
+        user_id=user.id,
+        code_hash=hash_otp_code(code),
+        expires_in_minutes=settings.PASSWORD_RESET_OTP_EXPIRE_MINUTES,
+    )
+    await db.commit()
+
+    try:
+        # smtplib is blocking; run it off the event loop so one slow SMTP
+        # connection can't stall every other request being served.
+        await asyncio.to_thread(
+            send_password_reset_otp_email,
+            user.email,
+            code,
+            settings.PASSWORD_RESET_OTP_EXPIRE_MINUTES,
+        )
+    except EmailSendError:
+        # The caller always sees a plain success response regardless (so we
+        # never reveal whether an email exists); log server-side so a broken
+        # SMTP config is still visible to us.
+        logger.exception("Failed to send password reset OTP email to %s", user.email)
+        # Also surface the code in dev so the flow stays testable without email.
+        if settings.ENVIRONMENT != "production":
+            print(f"[dev] Password reset OTP for {user.email}: {code}")
+
+
+async def verify_otp(db: AsyncSession, payload: VerifyOtpRequest) -> VerifyOtpResponse:
+    user = await user_repository.get_by_email(db, payload.email)
+    if user is None:
+        raise UserNotFoundError("No account found for this email")
+
+    otp = await otp_repository.get_latest_for_user(db, user.id)
+    if otp is None:
+        raise InvalidOtpError("Request a new verification code")
+
+    if otp.attempts >= _MAX_OTP_ATTEMPTS:
+        raise TooManyOtpAttemptsError("Too many attempts. Request a new verification code")
+
+    expires_at = otp.expires_at
+    if expires_at.tzinfo is None:
+        # SQLite (used in tests) doesn't preserve timezone-aware datetimes;
+        # the value was always stored as UTC, so treat a naive read as UTC.
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+    if datetime.now(timezone.utc) > expires_at:
+        raise OtpExpiredError("This verification code has expired")
+
+    if not verify_otp_code(payload.otp, otp.code_hash):
+        otp.attempts += 1
+        await db.commit()
+        raise InvalidOtpError("Incorrect verification code")
+
+    otp.is_verified = True
+    await db.commit()
+
+    now = datetime.now(timezone.utc)
+    reset_token = jwt.encode(
+        {
+            "sub": str(user.id),
+            "otp_id": str(otp.id),
+            "type": _RESET_TOKEN_TYPE,
+            "iat": now,
+            "exp": now + timedelta(minutes=settings.PASSWORD_RESET_OTP_EXPIRE_MINUTES),
+        },
+        settings.JWT_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+    return VerifyOtpResponse(reset_token=reset_token)
+
+
+async def reset_password(db: AsyncSession, payload: ResetPasswordRequest) -> None:
+    try:
+        decoded = jwt.decode(
+            payload.reset_token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM]
+        )
+    except jwt.PyJWTError as exc:
+        raise InvalidResetTokenError("This reset link is invalid or has expired") from exc
+
+    if decoded.get("type") != _RESET_TOKEN_TYPE:
+        raise InvalidResetTokenError("This reset link is invalid or has expired")
+
+    user = await user_repository.get_by_id(db, uuid.UUID(decoded["sub"]))
+    otp = await otp_repository.get_by_id(db, uuid.UUID(decoded["otp_id"]))
+    if user is None or otp is None or not otp.is_verified or otp.user_id != user.id:
+        raise InvalidResetTokenError("This reset link is invalid or has expired")
+
+    await user_repository.update_password(db, user, hash_password(payload.new_password))
+    await otp_repository.delete_otp(db, otp)
+    await db.commit()
