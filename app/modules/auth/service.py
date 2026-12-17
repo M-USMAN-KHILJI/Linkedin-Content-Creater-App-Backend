@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import (
+    AccountNotActivatedError,
     EmailAlreadyRegisteredError,
+    InvalidActivationTokenError,
     InvalidCredentialsError,
     InvalidOtpError,
     InvalidResetTokenError,
@@ -22,7 +24,11 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.integrations.email.sender import EmailSendError, send_password_reset_otp_email
+from app.integrations.email.sender import (
+    EmailSendError,
+    send_account_activation_email,
+    send_password_reset_otp_email,
+)
 from app.modules.auth import repository as otp_repository
 from app.modules.auth.otp import generate_otp_code, hash_otp_code, verify_otp_code
 from app.modules.auth.schemas import (
@@ -30,6 +36,7 @@ from app.modules.auth.schemas import (
     LoginRequest,
     ResetPasswordRequest,
     SignupRequest,
+    SignupResponse,
     TokenResponse,
     UserPublic,
     VerifyOtpRequest,
@@ -39,6 +46,7 @@ from app.modules.users import repository as user_repository
 from app.modules.users.models import User
 
 _RESET_TOKEN_TYPE = "password_reset"
+_ACTIVATION_TOKEN_TYPE = "account_activation"
 _MAX_OTP_ATTEMPTS = 5
 
 logger = logging.getLogger(__name__)
@@ -52,7 +60,18 @@ def _to_token_response(user: User) -> TokenResponse:
     )
 
 
-async def signup(db: AsyncSession, payload: SignupRequest) -> TokenResponse:
+def _create_activation_token(user_id: str) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": user_id,
+        "type": _ACTIVATION_TOKEN_TYPE,
+        "iat": now,
+        "exp": now + timedelta(hours=24),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+async def signup(db: AsyncSession, payload: SignupRequest) -> SignupResponse:
     existing = await user_repository.get_by_email(db, payload.email)
     if existing is not None:
         raise EmailAlreadyRegisteredError("An account with this email already exists")
@@ -64,13 +83,57 @@ async def signup(db: AsyncSession, payload: SignupRequest) -> TokenResponse:
         password_hash=hash_password(payload.password),
     )
     await db.commit()
-    return _to_token_response(user)
+
+    token = _create_activation_token(str(user.id))
+    activation_url = f"http://127.0.0.1:8000{settings.API_V1_PREFIX}/auth/activate?token={token}"
+    try:
+        await asyncio.to_thread(send_account_activation_email, user.email, activation_url)
+    except EmailSendError:
+        logger.exception("Failed to send activation email to %s", user.email)
+        if settings.ENVIRONMENT != "production":
+            print(f"[dev] Account activation link for {user.email}: {activation_url}")
+
+    return SignupResponse(
+        message=f"Activate your account through the link we sent to {user.email}",
+        email=user.email,
+    )
+
+
+async def activate_account(db: AsyncSession, token: str) -> None:
+    try:
+        claims = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    except jwt.PyJWTError as exc:
+        raise InvalidActivationTokenError("Activation link is invalid or has expired") from exc
+
+    if claims.get("type") != _ACTIVATION_TOKEN_TYPE:
+        raise InvalidActivationTokenError("Activation link is invalid")
+
+    user_id_str = claims.get("sub")
+    if not user_id_str:
+        raise InvalidActivationTokenError("Activation link is invalid")
+
+    try:
+        user_id = uuid.UUID(user_id_str)
+    except ValueError as exc:
+        raise InvalidActivationTokenError("Activation link is invalid") from exc
+
+    user = await user_repository.get_by_id(db, user_id)
+    if user is None:
+        raise UserNotFoundError("Account not found")
+
+    if not user.is_active:
+        user.is_active = True
+        await db.commit()
 
 
 async def login(db: AsyncSession, payload: LoginRequest) -> TokenResponse:
     user = await user_repository.get_by_email(db, payload.email)
     if user is None or not verify_password(payload.password, user.password_hash):
         raise InvalidCredentialsError("Incorrect email or password")
+    if not user.is_active:
+        raise AccountNotActivatedError(
+            "Please activate your account first. Check your email for the activation link."
+        )
     return _to_token_response(user)
 
 

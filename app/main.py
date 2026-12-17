@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.api.v1.router import api_router
 from app.core.config import settings
@@ -44,6 +44,37 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+
+    @app.get("/", response_class=HTMLResponse, tags=["health"])
+    async def root() -> str:
+        return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{settings.APP_NAME} - Backend Status</title>
+  <style>
+    body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }}
+    .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 2rem 2.5rem; max-width: 460px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }}
+    .badge {{ display: inline-block; background: #065f46; color: #6ee7b7; font-size: 0.85rem; font-weight: 600; padding: 0.25rem 0.75rem; border-radius: 9999px; margin-bottom: 1rem; }}
+    h1 {{ margin: 0 0 0.5rem; font-size: 1.5rem; color: #f8fafc; }}
+    p {{ margin: 0 0 1.25rem; color: #94a3b8; line-height: 1.5; }}
+    .links a {{ color: #38bdf8; text-decoration: none; margin-right: 1.25rem; font-weight: 500; }}
+    .links a:hover {{ text-decoration: underline; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">● Backend Running</div>
+    <h1>{settings.APP_NAME}</h1>
+    <p>Version {settings.APP_VERSION} &middot; Environment: {settings.ENVIRONMENT}</p>
+    <div class="links">
+      <a href="/health">Health Check (/health)</a>
+      <a href="/docs">API Docs (/docs)</a>
+    </div>
+  </div>
+</body>
+</html>"""
 
     @app.get("/health", tags=["health"])
     async def health() -> dict:

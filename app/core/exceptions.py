@@ -34,3 +34,11 @@ class TooManyOtpAttemptsError(AppError):
 
 class InvalidResetTokenError(AppError):
     status_code = 400
+
+
+class AccountNotActivatedError(AppError):
+    status_code = 403
+
+
+class InvalidActivationTokenError(AppError):
+    status_code = 400
