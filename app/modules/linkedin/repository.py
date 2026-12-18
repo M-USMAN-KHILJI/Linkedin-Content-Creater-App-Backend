@@ -19,6 +19,18 @@ async def get_by_provider_user_id(
     return result.scalar_one_or_none()
 
 
+async def get_by_user_id(
+    db: AsyncSession, user_id: uuid.UUID, provider: str = "linkedin"
+) -> SocialAccount | None:
+    result = await db.execute(
+        select(SocialAccount).where(
+            SocialAccount.user_id == user_id,
+            SocialAccount.provider == provider,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
 async def upsert_social_account(
     db: AsyncSession,
     *,

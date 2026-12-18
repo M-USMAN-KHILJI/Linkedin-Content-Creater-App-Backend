@@ -26,6 +26,16 @@ class Settings(BaseSettings):
     OPENAI_TEXT_MODEL: str = "gpt-5-mini"
     OPENAI_IMAGE_MODEL: str = "gpt-image-1-mini"
 
+    GEMINI_API_KEY: str = ""
+    GEMINI_TEXT_MODEL: str = "gemini-3.5-flash-lite"
+
+    TAVILY_API_KEY: str = ""
+
+    NVIDIA_NIM_API_KEY: str = ""
+    NVIDIA_NIM_IMAGE_MODEL: str = "black-forest-labs/flux-3-image-klein"
+
+    HUGGINGFACE_API_KEY: str = ""
+
     LINKEDIN_CLIENT_ID: str = ""
     LINKEDIN_CLIENT_SECRET: str = ""
     LINKEDIN_REDIRECT_URI: str = ""

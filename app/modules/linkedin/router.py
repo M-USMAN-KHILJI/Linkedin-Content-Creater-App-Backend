@@ -3,15 +3,25 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.modules.auth.schemas import TokenResponse
+from app.modules.linkedin import repository as linkedin_repo
 from app.modules.linkedin import service
+from app.modules.users.models import User
 
 router = APIRouter(prefix="/linkedin", tags=["linkedin"])
 
 
 class ExchangeCodeRequest(BaseModel):
     code: str
+
+
+class LinkedInAccountStatus(BaseModel):
+    connected: bool
+    name: str | None = None
+    email: str | None = None
+    profile_picture: str | None = None
 
 
 @router.get("/auth-url")
@@ -52,3 +62,20 @@ async def linkedin_callback(
 @router.post("/exchange", response_model=TokenResponse)
 async def exchange_code(payload: ExchangeCodeRequest) -> TokenResponse:
     return service.exchange_one_time_code(payload.code)
+
+
+@router.get("/me", response_model=LinkedInAccountStatus)
+async def get_linkedin_status(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> LinkedInAccountStatus:
+    account = await linkedin_repo.get_by_user_id(db, current_user.id)
+    if account is None:
+        return LinkedInAccountStatus(connected=False)
+
+    return LinkedInAccountStatus(
+        connected=True,
+        name=account.name,
+        email=account.email,
+        profile_picture=account.profile_picture,
+    )

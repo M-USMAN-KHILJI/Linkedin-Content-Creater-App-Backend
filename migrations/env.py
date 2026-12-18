@@ -15,6 +15,8 @@ use_selector_event_loop_on_windows()
 # before autogenerate compares against it.
 from app.modules.auth import models as auth_models  # noqa: F401
 from app.modules.users import models as users_models  # noqa: F401
+from app.modules.linkedin import models as linkedin_models  # noqa: F401
+from app.modules.content import models as content_models  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)

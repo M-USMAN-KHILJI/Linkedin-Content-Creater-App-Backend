@@ -7,6 +7,8 @@ from app.modules.auth import service
 from app.modules.auth.schemas import (
     ForgotPasswordRequest,
     LoginRequest,
+    RefreshRequest,
+    RefreshResponse,
     ResetPasswordRequest,
     SignupRequest,
     SignupResponse,
@@ -56,6 +58,11 @@ async def activate_account(
 @router.post("/login", response_model=TokenResponse)
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> TokenResponse:
     return await service.login(db, payload)
+
+
+@router.post("/refresh", response_model=RefreshResponse)
+async def refresh(payload: RefreshRequest, db: AsyncSession = Depends(get_db)) -> RefreshResponse:
+    return await service.refresh(db, payload)
 
 
 @router.post("/forgot-password", status_code=status.HTTP_204_NO_CONTENT)

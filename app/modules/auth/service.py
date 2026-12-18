@@ -21,6 +21,7 @@ from app.core.exceptions import (
 from app.core.security import (
     create_access_token,
     create_refresh_token,
+    decode_token,
     hash_password,
     verify_password,
 )
@@ -34,6 +35,8 @@ from app.modules.auth.otp import generate_otp_code, hash_otp_code, verify_otp_co
 from app.modules.auth.schemas import (
     ForgotPasswordRequest,
     LoginRequest,
+    RefreshRequest,
+    RefreshResponse,
     ResetPasswordRequest,
     SignupRequest,
     SignupResponse,
@@ -135,6 +138,30 @@ async def login(db: AsyncSession, payload: LoginRequest) -> TokenResponse:
             "Please activate your account first. Check your email for the activation link."
         )
     return _to_token_response(user)
+
+
+async def refresh(db: AsyncSession, payload: RefreshRequest) -> RefreshResponse:
+    try:
+        token_payload = decode_token(payload.refresh_token)
+    except jwt.PyJWTError as exc:
+        raise InvalidCredentialsError("Invalid or expired refresh token") from exc
+
+    if token_payload.get("type") != "refresh":
+        raise InvalidCredentialsError("Invalid or expired refresh token")
+
+    try:
+        user_id = uuid.UUID(token_payload["sub"])
+    except (KeyError, ValueError) as exc:
+        raise InvalidCredentialsError("Invalid or expired refresh token") from exc
+
+    user = await user_repository.get_by_id(db, user_id)
+    if user is None or not user.is_active:
+        raise InvalidCredentialsError("Invalid or expired refresh token")
+
+    return RefreshResponse(
+        access_token=create_access_token(str(user.id)),
+        refresh_token=create_refresh_token(str(user.id)),
+    )
 
 
 async def forgot_password(db: AsyncSession, payload: ForgotPasswordRequest) -> None:
