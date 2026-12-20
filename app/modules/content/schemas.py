@@ -21,6 +21,7 @@ class PostOut(BaseModel):
     image_url: str | None = Field(default=None, serialization_alias="imageUrl")
     sources: list[PostSource]
     status: str
+    error_message: str | None = Field(default=None, serialization_alias="errorMessage")
     created_at: datetime = Field(serialization_alias="createdAt")
     updated_at: datetime = Field(serialization_alias="updatedAt")
 

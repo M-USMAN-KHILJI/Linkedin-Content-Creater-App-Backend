@@ -70,3 +70,14 @@ async def upsert_social_account(
         account.granted_scopes = granted_scopes
     await db.flush()
     return account
+
+
+async def delete_by_user_id(
+    db: AsyncSession, user_id: uuid.UUID, provider: str = "linkedin"
+) -> bool:
+    account = await get_by_user_id(db, user_id, provider=provider)
+    if account is None:
+        return False
+    await db.delete(account)
+    await db.flush()
+    return True

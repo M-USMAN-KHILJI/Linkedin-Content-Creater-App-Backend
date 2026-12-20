@@ -15,6 +15,9 @@ class LocalStorageBackend(StorageBackend):
         destination.write_bytes(data)
         return self.url_for(relative_path)
 
+    async def load(self, relative_path: str) -> bytes:
+        return (self._root / relative_path).read_bytes()
+
     def url_for(self, relative_path: str) -> str:
         # Returned as a path only; the backend's reachable host/port varies
         # (emulator alias, LAN IP, adb reverse tunnel), so the frontend joins

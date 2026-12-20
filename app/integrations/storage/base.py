@@ -9,3 +9,7 @@ class StorageBackend(ABC):
     @abstractmethod
     def url_for(self, relative_path: str) -> str:
         """Return the public URL for a previously saved relative_path."""
+
+    @abstractmethod
+    async def load(self, relative_path: str) -> bytes:
+        """Return the raw bytes previously saved at relative_path."""

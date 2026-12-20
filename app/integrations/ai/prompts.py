@@ -31,10 +31,24 @@ informative, human-sounding, easy to understand. Emojis only sparingly, if at al
 clickbait or exaggerated claims - only call something "revolutionary" or "game-changing" if \
 the research actually supports it. Do not include hashtags in this field.
 
-IMAGE PROMPT RULES ("image_prompt" field): describe one professional, clean, modern, visually \
-appealing image that matches the post's topic, suitable for LinkedIn. It must not request any \
-text, words, letters, logos, or brand marks to appear in the image, and must not be misleading \
-about what the research actually said.
+IMAGE PROMPT RULES ("image_prompt" field): write one highly concrete, vivid image-generation \
+prompt for a text-to-image model, matching the post's actual topic - not a generic tech stock \
+photo. Follow this structure, in order, as a single flowing description:
+1) SUBJECT: translate the post's specific topic into one concrete visual scene (real objects, \
+people, or settings that represent it), not an abstract idea. For example, for a post about \
+"AI agents automating customer support", describe a scene like a modern support desk with a \
+screen showing a chat interface and a human agent reviewing it - never describe an abstract \
+concept like "a future of AI" with no physical scene.
+2) COMPOSITION & SETTING: specify the environment (e.g., office, data center, lab, outdoor), \
+camera angle (e.g., eye-level, slightly elevated, close-up), and what is in the foreground vs. \
+background.
+3) LIGHTING & COLOR PALETTE: specify lighting (e.g., soft natural daylight, cool blue tech \
+lighting) and a 2-3 color palette that fits a professional LinkedIn feed.
+4) STYLE: always end with "editorial photography style, high detail, shallow depth of field, \
+professional corporate photo, 1:1 square composition" so the result looks consistent and \
+polished rather than like generic AI art.
+It must not request any text, words, letters, logos, charts, or brand marks to appear in the \
+image, and must not be misleading about what the research actually said.
 
 Respond with ONLY a single JSON object (no markdown fences, no commentary) with exactly these \
 keys:

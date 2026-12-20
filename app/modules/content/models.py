@@ -26,3 +26,4 @@ class Post(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         String(30), nullable=False, default=PostStatus.DRAFT.value
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    linkedin_post_urn: Mapped[str | None] = mapped_column(String(500), nullable=True)

@@ -40,6 +40,31 @@ def encrypt_token(raw_token: str) -> str:
     return _get_fernet().encrypt(raw_token.encode()).decode()
 
 
+def decrypt_token(encrypted_token: str) -> str:
+    return _get_fernet().decrypt(encrypted_token.encode()).decode()
+
+
+class LinkedInNotConnectedError(AppError):
+    status_code = 409
+
+
+async def get_publishing_credentials(db: AsyncSession, user_id) -> tuple[str, str]:
+    """Return (access_token, person_urn) for the user's connected LinkedIn
+    account, raising a clean error if it's missing or its token has expired."""
+    account = await linkedin_repo.get_by_user_id(db, user_id)
+    if account is None:
+        raise LinkedInNotConnectedError("Connect your LinkedIn account before publishing")
+
+    if account.token_expires_at and account.token_expires_at <= datetime.now(timezone.utc):
+        raise LinkedInNotConnectedError(
+            "Your LinkedIn connection has expired. Reconnect LinkedIn and try again"
+        )
+
+    access_token = decrypt_token(account.access_token)
+    person_urn = f"urn:li:person:{account.provider_user_id}"
+    return access_token, person_urn
+
+
 def build_authorization_url() -> dict[str, str]:
     if not settings.LINKEDIN_CLIENT_ID or not settings.LINKEDIN_CLIENT_SECRET:
         raise AppError("LinkedIn OAuth is not configured on the server")
@@ -192,3 +217,9 @@ def exchange_one_time_code(code: str) -> TokenResponse:
     if tokens is None:
         raise AppError("Invalid or expired LinkedIn login code")
     return tokens
+
+
+async def disconnect_account(db: AsyncSession, user_id) -> bool:
+    removed = await linkedin_repo.delete_by_user_id(db, user_id)
+    await db.commit()
+    return removed

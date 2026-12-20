@@ -7,10 +7,13 @@ from app.integrations.ai.image_generator import generate_post_image
 from app.integrations.ai.llm_client import generate_post_draft
 from app.integrations.ai.prompts import build_draft_prompt
 from app.integrations.ai.research import research_topic
+from app.integrations.linkedin.publisher import publish_post
 from app.integrations.storage import get_storage_backend
 from app.modules.content import repository as content_repo
 from app.modules.content.models import Post
 from app.modules.content.schemas import PostOut, PostSource
+from app.modules.content.state_machine import InvalidTransition, ensure_transition
+from app.modules.linkedin.service import get_publishing_credentials
 from app.modules.users.models import User
 from app.shared.enums import PostStatus
 
@@ -82,9 +85,56 @@ async def set_post_status(db: AsyncSession, user: User, post_id: uuid.UUID, stat
     except ValueError as exc:
         raise InvalidPostStatusError(f"Invalid status: {status}") from exc
 
-    post = await content_repo.update_status(db, post, target.value)
+    current = PostStatus(post.status)
+
+    if target == PostStatus.PUBLISHED:
+        # "Accept" means "approve, then publish" - drive the real state
+        # machine through APPROVED -> PUBLISHING -> PUBLISHED/FAILED instead
+        # of just writing PUBLISHED directly. A previously FAILED attempt
+        # can be retried by going straight back to PUBLISHING.
+        try:
+            if current == PostStatus.PENDING_APPROVAL:
+                ensure_transition(current, PostStatus.APPROVED)
+                post = await content_repo.update_status(db, post, PostStatus.APPROVED.value)
+                current = PostStatus.APPROVED
+            ensure_transition(current, PostStatus.PUBLISHING)
+        except InvalidTransition as exc:
+            raise InvalidPostStatusError(str(exc)) from exc
+        post = await content_repo.update_status(db, post, PostStatus.PUBLISHING.value)
+        post = await _publish_to_linkedin(db, user, post)
+    else:
+        try:
+            ensure_transition(current, target)
+        except InvalidTransition as exc:
+            raise InvalidPostStatusError(str(exc)) from exc
+        post = await content_repo.update_status(db, post, target.value)
+
     storage = get_storage_backend()
     return _to_post_out(post, storage.url_for(post.image_path) if post.image_path else None)
+
+
+async def _publish_to_linkedin(db: AsyncSession, user: User, post: Post) -> Post:
+    try:
+        access_token, person_urn = await get_publishing_credentials(db, user.id)
+
+        storage = get_storage_backend()
+        image_bytes = await storage.load(post.image_path) if post.image_path else None
+
+        # Deliberately excludes the verified research sources - only the
+        # post text and hashtags are ever sent to LinkedIn.
+        hashtag_line = " ".join(post.hashtags)
+        commentary = f"{post.post_text}\n\n{hashtag_line}" if hashtag_line else post.post_text
+
+        linkedin_post_urn = await publish_post(access_token, person_urn, commentary, image_bytes)
+    except Exception as exc:  # noqa: BLE001 - any failure here must resolve PUBLISHING, never leave it stuck
+        message = exc.message if isinstance(exc, AppError) else str(exc)
+        return await content_repo.update_status(
+            db, post, PostStatus.FAILED.value, error_message=message
+        )
+
+    return await content_repo.update_status(
+        db, post, PostStatus.PUBLISHED.value, linkedin_post_urn=linkedin_post_urn
+    )
 
 
 def _to_post_out(post: Post, image_url: str | None) -> PostOut:
@@ -96,6 +146,7 @@ def _to_post_out(post: Post, image_url: str | None) -> PostOut:
         image_url=image_url,
         sources=[PostSource(**s) for s in post.sources],
         status=post.status,
+        error_message=post.error_message,
         created_at=post.created_at,
         updated_at=post.updated_at,
     )

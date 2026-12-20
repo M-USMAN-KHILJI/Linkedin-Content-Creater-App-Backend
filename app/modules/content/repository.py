@@ -25,8 +25,18 @@ async def list_by_user(db: AsyncSession, user_id: uuid.UUID) -> list[Post]:
     return list(result.scalars().all())
 
 
-async def update_status(db: AsyncSession, post: Post, status: str) -> Post:
+async def update_status(
+    db: AsyncSession,
+    post: Post,
+    status: str,
+    *,
+    error_message: str | None = None,
+    linkedin_post_urn: str | None = None,
+) -> Post:
     post.status = status
+    post.error_message = error_message
+    if linkedin_post_urn is not None:
+        post.linkedin_post_urn = linkedin_post_urn
     await db.commit()
     await db.refresh(post)
     return post

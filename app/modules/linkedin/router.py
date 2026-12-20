@@ -79,3 +79,12 @@ async def get_linkedin_status(
         email=account.email,
         profile_picture=account.profile_picture,
     )
+
+
+@router.delete("/me", response_model=LinkedInAccountStatus)
+async def disconnect_linkedin(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> LinkedInAccountStatus:
+    await service.disconnect_account(db, current_user.id)
+    return LinkedInAccountStatus(connected=False)
