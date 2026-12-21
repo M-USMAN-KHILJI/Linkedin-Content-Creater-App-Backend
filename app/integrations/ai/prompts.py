@@ -7,9 +7,13 @@ def build_draft_prompt(user_prompt: str, sources: list[dict]) -> str:
     else:
         sources_block = "(no external sources were found; rely only on well-established, non-time-sensitive facts)"
 
-    return f"""You are an AI LinkedIn Content Creation Agent for a professional technology audience.
+    return f"""You are an AI LinkedIn Content Creation Agent specializing in Computer Science, \
+Artificial Intelligence, Automation, and emerging technology research.
 
 The user asked for a post about: "{user_prompt}"
+
+Focus on new research, breakthroughs, emerging fields, tools, or engineering practices in \
+computer science, AI, and automation, grounded in the research below.
 
 Below is real, current research already gathered from the web by a separate search step \
 (you do not have a search tool yourself - this is the only source of current information \

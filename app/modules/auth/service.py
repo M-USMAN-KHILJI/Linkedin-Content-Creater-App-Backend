@@ -32,6 +32,8 @@ from app.integrations.email.sender import (
 )
 from app.modules.auth import repository as otp_repository
 from app.modules.auth.otp import generate_otp_code, hash_otp_code, verify_otp_code
+from app.modules.notifications.service import notify
+from app.shared.enums import NotificationType
 from app.modules.auth.schemas import (
     ForgotPasswordRequest,
     LoginRequest,
@@ -137,6 +139,14 @@ async def login(db: AsyncSession, payload: LoginRequest) -> TokenResponse:
         raise AccountNotActivatedError(
             "Please activate your account first. Check your email for the activation link."
         )
+    await notify(
+        db,
+        user.id,
+        NotificationType.LOGIN,
+        "New login",
+        "You just signed in to LinkedIn AI Studio.",
+        push=False,
+    )
     return _to_token_response(user)
 
 
@@ -261,3 +271,11 @@ async def reset_password(db: AsyncSession, payload: ResetPasswordRequest) -> Non
     await user_repository.update_password(db, user, hash_password(payload.new_password))
     await otp_repository.delete_otp(db, otp)
     await db.commit()
+
+    await notify(
+        db,
+        user.id,
+        NotificationType.PASSWORD_CHANGED,
+        "Password changed",
+        "Your account password was changed. If this wasn't you, reset it again immediately.",
+    )

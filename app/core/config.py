@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     LINKEDIN_SCOPES: str = "openid profile email w_member_social"
     TOKEN_ENCRYPTION_KEY: str = ""
 
+    FIREBASE_PROJECT_ID: str = ""
+    FIREBASE_PRIVATE_KEY_ID: str = ""
+    FIREBASE_PRIVATE_KEY: str = ""
+    FIREBASE_CLIENT_EMAIL: str = ""
+    FIREBASE_CLIENT_ID: str = ""
+
     STORAGE_BACKEND: str = "local"
     MEDIA_ROOT: str = "media"
     S3_BUCKET: str = ""
