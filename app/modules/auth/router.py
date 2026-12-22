@@ -2,9 +2,11 @@ from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.modules.auth import service
 from app.modules.auth.schemas import (
+    ChangePasswordRequest,
     ForgotPasswordRequest,
     LoginRequest,
     RefreshRequest,
@@ -16,6 +18,7 @@ from app.modules.auth.schemas import (
     VerifyOtpRequest,
     VerifyOtpResponse,
 )
+from app.modules.users.models import User
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -77,6 +80,15 @@ async def verify_otp(
     payload: VerifyOtpRequest, db: AsyncSession = Depends(get_db)
 ) -> VerifyOtpResponse:
     return await service.verify_otp(db, payload)
+
+
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
+async def change_password(
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    await service.change_password(db, current_user, payload)
 
 
 @router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT)

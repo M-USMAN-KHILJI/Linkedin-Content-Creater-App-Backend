@@ -16,6 +16,11 @@ class InvalidCredentialsError(AppError):
     status_code = 401
 
 
+class WrongCurrentPasswordError(AppError):
+    # Not 401: the app treats a 401 as an expired session and signs the user out.
+    status_code = 400
+
+
 class UserNotFoundError(AppError):
     status_code = 404
 

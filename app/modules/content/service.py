@@ -4,9 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppError
 from app.integrations.ai.image_generator import generate_post_image
-from app.integrations.ai.llm_client import fact_check_draft, generate_post_draft
-from app.integrations.ai.prompts import build_draft_prompt
-from app.integrations.ai.research import research_topic
+from app.integrations.ai.post_pipeline import NotEnoughEvidenceError, create_draft
 from app.integrations.linkedin.publisher import publish_post
 from app.integrations.storage import get_storage_backend
 from app.modules.content import repository as content_repo
@@ -23,7 +21,7 @@ class PostGenerationError(AppError):
     status_code = 502
 
 
-class NoSourcesFoundError(AppError):
+class NotEnoughSourcesError(AppError):
     status_code = 422
 
 
@@ -44,37 +42,13 @@ async def generate_post(db: AsyncSession, user: User, prompt: str) -> PostOut:
     ]
 
     try:
-        sources = await research_topic(prompt)
+        draft = await create_draft(prompt, previous_topics)
+    except NotEnoughEvidenceError as exc:
+        await _notify_generation_failed(db, user.id, prompt)
+        raise NotEnoughSourcesError(str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - surface any provider failure uniformly
         await _notify_generation_failed(db, user.id, prompt)
-        raise PostGenerationError(f"Research step failed: {exc}") from exc
-
-    if not sources:
-        await _notify_generation_failed(db, user.id, prompt)
-        raise NoSourcesFoundError(
-            "We couldn't find reliable sources for this topic. Try a more specific topic."
-        )
-
-    draft_prompt = build_draft_prompt(prompt, sources)
-    if previous_topics:
-        avoid_list = "\n".join(f"- {topic}" for topic in previous_topics)
-        draft_prompt += (
-            "\n\nIMPORTANT: The user has already generated posts on the following "
-            "topics/angles. Do NOT repeat them — choose a fresh, distinct topic or angle:\n"
-            f"{avoid_list}"
-        )
-
-    try:
-        draft = await generate_post_draft(draft_prompt)
-    except Exception as exc:  # noqa: BLE001
-        await _notify_generation_failed(db, user.id, prompt)
         raise PostGenerationError(f"Content drafting failed: {exc}") from exc
-
-    try:
-        draft = await fact_check_draft(draft, sources)
-    except Exception as exc:  # noqa: BLE001
-        await _notify_generation_failed(db, user.id, prompt)
-        raise PostGenerationError(f"Fact-check failed: {exc}") from exc
 
     post_topic = (
         draft["post_text"].splitlines()[0][:120]
@@ -104,9 +78,7 @@ async def generate_post(db: AsyncSession, user: User, prompt: str) -> PostOut:
         post_text=draft["post_text"],
         hashtags=draft["hashtags"],
         image_path=relative_path,
-        sources=[
-            {"title": s["title"], "url": s["url"], "content": s["content"]} for s in sources
-        ],
+        sources=draft["sources"],
         status=PostStatus.PENDING_APPROVAL.value,
     )
     post = await content_repo.create_post(db, post)

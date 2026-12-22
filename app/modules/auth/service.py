@@ -17,6 +17,7 @@ from app.core.exceptions import (
     OtpExpiredError,
     TooManyOtpAttemptsError,
     UserNotFoundError,
+    WrongCurrentPasswordError,
 )
 from app.core.security import (
     create_access_token,
@@ -35,6 +36,7 @@ from app.modules.auth.otp import generate_otp_code, hash_otp_code, verify_otp_co
 from app.modules.notifications.service import notify
 from app.shared.enums import NotificationType
 from app.modules.auth.schemas import (
+    ChangePasswordRequest,
     ForgotPasswordRequest,
     LoginRequest,
     RefreshRequest,
@@ -272,6 +274,19 @@ async def reset_password(db: AsyncSession, payload: ResetPasswordRequest) -> Non
     await otp_repository.delete_otp(db, otp)
     await db.commit()
 
+    await _notify_password_changed(db, user)
+
+
+async def change_password(db: AsyncSession, user: User, payload: ChangePasswordRequest) -> None:
+    if not verify_password(payload.current_password, user.password_hash):
+        raise WrongCurrentPasswordError("Current password is incorrect")
+
+    await user_repository.update_password(db, user, hash_password(payload.new_password))
+    await db.commit()
+    await _notify_password_changed(db, user)
+
+
+async def _notify_password_changed(db: AsyncSession, user: User) -> None:
     await notify(
         db,
         user.id,

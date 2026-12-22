@@ -7,7 +7,27 @@ from app.integrations.push.firebase import send_push_notification
 from app.modules.notifications import repository as notifications_repo
 from app.modules.notifications.models import Notification
 from app.modules.notifications.schemas import NotificationOut
+from app.modules.users import repository as user_repo
 from app.shared.enums import NotificationType
+
+# Which switch on the Profile screen controls each push. Types not listed
+# here only follow the master switch.
+PREFERENCE_BY_TYPE = {
+    NotificationType.POST_CREATED: "post_ready",
+    NotificationType.POST_ACCEPTED: "published",
+    NotificationType.POST_PUBLISHED: "published",
+    NotificationType.POST_REJECTED: "rejected_failed",
+    NotificationType.POST_FAILED: "rejected_failed",
+}
+
+
+async def _wants_push(
+    db: AsyncSession, user_id: uuid.UUID, notification_type: NotificationType
+) -> bool:
+    user = await user_repo.get_by_id(db, user_id)
+    preferences = (user.notification_preferences if user else None) or {}
+    switch = PREFERENCE_BY_TYPE.get(notification_type)
+    return preferences.get("push_enabled", True) and preferences.get(switch, True)
 
 
 async def notify(
@@ -21,7 +41,8 @@ async def notify(
     push: bool = True,
 ) -> Notification:
     """Write an in-app notification row, then (best-effort) fan it out as a
-    push notification to every device registered for this user. A push
+    push notification to every device registered for this user, unless they
+    switched that kind of push off. A push
     failure never raises - the in-app notification has already been saved."""
     notification = Notification(
         user_id=user_id,
@@ -32,7 +53,7 @@ async def notify(
     )
     notification = await notifications_repo.create_notification(db, notification)
 
-    if push:
+    if push and await _wants_push(db, user_id, notification_type):
         tokens = await notifications_repo.list_tokens_by_user(db, user_id)
         if tokens:
             invalid_tokens = await asyncio.to_thread(
