@@ -69,6 +69,8 @@ class TokenResponse(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     user: UserPublic
+    # The token then opens only the admin panel, not the normal app.
+    is_admin: bool = False
 
 
 class RefreshRequest(BaseModel):

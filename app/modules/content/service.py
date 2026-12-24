@@ -1,3 +1,5 @@
+import asyncio
+import time
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,6 +9,7 @@ from app.integrations.ai.image_generator import generate_post_image
 from app.integrations.ai.post_pipeline import NotEnoughEvidenceError, create_draft
 from app.integrations.linkedin.publisher import publish_post
 from app.integrations.storage import get_storage_backend
+from app.modules.admin.service import load_saved_keys
 from app.modules.content import repository as content_repo
 from app.modules.content.models import Post
 from app.modules.content.schemas import PostOut, PostSource
@@ -33,6 +36,10 @@ class InvalidPostStatusError(AppError):
     status_code = 400
 
 
+# Railway closes a request after 5 minutes without data, and the app gets the answer only at the end.
+MAX_REQUEST_SECONDS = 285
+
+
 async def generate_post(db: AsyncSession, user: User, prompt: str) -> PostOut:
     existing_posts = await content_repo.list_by_user(db, user.id)
     previous_topics = [
@@ -41,6 +48,8 @@ async def generate_post(db: AsyncSession, user: User, prompt: str) -> PostOut:
         if p.post_text
     ]
 
+    started = time.monotonic()
+    await load_saved_keys(db)
     try:
         draft = await create_draft(prompt, previous_topics)
     except NotEnoughEvidenceError as exc:
@@ -50,18 +59,12 @@ async def generate_post(db: AsyncSession, user: User, prompt: str) -> PostOut:
         await _notify_generation_failed(db, user.id, prompt)
         raise PostGenerationError(f"Content drafting failed: {exc}") from exc
 
-    post_topic = (
-        draft["post_text"].splitlines()[0][:120]
-        if draft.get("post_text")
-        else prompt
-    )
-    image_prompt = (
-        f"{draft['image_prompt']}. "
-        f"Visual theme must directly match this LinkedIn post topic: {post_topic}"
-    )
-
     try:
-        image_bytes = await generate_post_image(image_prompt)
+        async with asyncio.timeout(MAX_REQUEST_SECONDS - (time.monotonic() - started)):
+            image_bytes = await generate_post_image(draft["image_prompt"])
+    except TimeoutError as exc:
+        await _notify_generation_failed(db, user.id, prompt)
+        raise PostGenerationError("Image generation failed: the image service is too slow") from exc
     except Exception as exc:  # noqa: BLE001
         await _notify_generation_failed(db, user.id, prompt)
         raise PostGenerationError(f"Image generation failed: {exc}") from exc

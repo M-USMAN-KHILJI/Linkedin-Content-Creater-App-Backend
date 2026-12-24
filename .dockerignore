@@ -1,0 +1,12 @@
+.git
+.env
+.venv
+venv
+**/__pycache__
+.pytest_cache
+app/credentials
+media
+tests
+hf_test*.jpg
+*.md
+docker-compose.yml

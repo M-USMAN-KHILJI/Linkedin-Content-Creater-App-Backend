@@ -1,6 +1,9 @@
 import smtplib
 import ssl
 from email.message import EmailMessage
+from email.utils import parseaddr
+
+import httpx
 
 from app.core.config import settings
 from app.integrations.email.templates import (
@@ -21,6 +24,9 @@ def send_email(to_email: str, subject: str, text_body: str, html_body: str | Non
     to text_body. Raises EmailSendError if SMTP isn't configured or the send
     fails, so callers can decide whether that should fail the request.
     """
+    if settings.BREVO_API_KEY:
+        _send_with_brevo(to_email, subject, text_body, html_body)
+        return
     if not settings.SMTP_HOST or not settings.SMTP_USER or not settings.SMTP_PASSWORD:
         raise EmailSendError("SMTP is not configured (SMTP_HOST/SMTP_USER/SMTP_PASSWORD)")
 
@@ -40,6 +46,31 @@ def send_email(to_email: str, subject: str, text_body: str, html_body: str | Non
             smtp.send_message(message)
     except Exception as exc:
         raise EmailSendError(f"Failed to send email: {exc}") from exc
+
+
+def _send_with_brevo(to_email: str, subject: str, text_body: str, html_body: str | None) -> None:
+    name, address = parseaddr(settings.EMAIL_FROM or settings.SMTP_USER)
+    if not address:
+        raise EmailSendError("EMAIL_FROM is not configured")
+    message = {
+        "sender": {"name": name or "Mavrick", "email": address},
+        "to": [{"email": to_email}],
+        "subject": subject,
+        "textContent": text_body,
+    }
+    if html_body:
+        message["htmlContent"] = html_body
+    try:
+        response = httpx.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": settings.BREVO_API_KEY},
+            json=message,
+            timeout=15,
+        )
+    except httpx.HTTPError as exc:
+        raise EmailSendError(f"Failed to send email: {type(exc).__name__}") from exc
+    if response.is_error:
+        raise EmailSendError(f"Brevo refused the email ({response.status_code}): {response.text}")
 
 
 def send_password_reset_otp_email(to_email: str, code: str, expires_in_minutes: int) -> None:

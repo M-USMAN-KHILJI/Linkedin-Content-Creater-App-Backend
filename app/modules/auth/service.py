@@ -92,7 +92,7 @@ async def signup(db: AsyncSession, payload: SignupRequest) -> SignupResponse:
     await db.commit()
 
     token = _create_activation_token(str(user.id))
-    activation_url = f"http://127.0.0.1:8000{settings.API_V1_PREFIX}/auth/activate?token={token}"
+    activation_url = f"{settings.PUBLIC_URL}{settings.API_V1_PREFIX}/auth/activate?token={token}"
     try:
         await asyncio.to_thread(send_account_activation_email, user.email, activation_url)
     except EmailSendError:

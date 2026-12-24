@@ -4,7 +4,7 @@ from datetime import date
 
 import httpx
 
-from app.core.config import settings
+from app.core.api_keys import get_api_key
 
 MAX_OFFICIAL_RESULTS = 4
 MAX_GENERAL_RESULTS = 5
@@ -34,7 +34,7 @@ async def search_web(
 
     Returns a list of {"title", "url", "content", "full_text", "official"} dicts.
     """
-    if not settings.TAVILY_API_KEY:
+    if not get_api_key("tavily"):
         raise ResearchError("TAVILY_API_KEY is not configured")
 
     domains = clean_domains(official_domains or [])
@@ -78,7 +78,7 @@ async def _search(
     query: str, max_results: int, not_before: date | None, domains: list[str] | None = None
 ) -> list[dict]:
     payload = {
-        "api_key": settings.TAVILY_API_KEY,
+        "api_key": get_api_key("tavily"),
         "query": query[:MAX_QUERY_CHARS],
         "search_depth": "advanced",
         "max_results": max_results,

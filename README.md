@@ -104,13 +104,18 @@ Routers never touch the database directly.
 - **n8n**: the AI pipeline lives in `integrations/ai` and `workers/`, not in n8n, so the approval gate and LinkedIn tokens stay in one trusted service. The existing n8n workflow is the reference for the prompts and the output shape (`topic, linkedin_post, image_prompt, sources`).
 - **Auth**: email + password with JWT. Access tokens are short-lived and refresh tokens are rotated and stored hashed. Signing in to the app and connecting a LinkedIn account are separate flows.
 
+## Deploy
+
+See [RAILWAY.md](RAILWAY.md).
+
 ## Run
 
 ```bash
 cp .env.example .env
 docker compose up -d db redis
 python -m venv .venv && .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
+alembic upgrade head
 uvicorn app.main:app --reload
 arq app.workers.worker.WorkerSettings   # separate terminal
 pytest

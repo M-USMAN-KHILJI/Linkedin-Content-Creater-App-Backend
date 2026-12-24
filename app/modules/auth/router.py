@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_user
 from app.db.session import get_db
+from app.modules.admin import auth as admin_auth
 from app.modules.auth import service
 from app.modules.auth.schemas import (
     ChangePasswordRequest,
@@ -60,6 +61,8 @@ async def activate_account(
 
 @router.post("/login", response_model=TokenResponse)
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> TokenResponse:
+    if admin_auth.is_admin_email(payload.email):
+        return admin_auth.login(payload.password)
     return await service.login(db, payload)
 
 

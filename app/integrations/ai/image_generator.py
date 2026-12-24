@@ -3,7 +3,7 @@ import urllib.parse
 
 import httpx
 
-from app.core.config import settings
+from app.core.api_keys import get_api_key
 
 
 class ImageGenerationError(Exception):
@@ -14,12 +14,13 @@ async def generate_post_image(image_prompt: str, retries: int = 3) -> bytes:
     """Generate an image via Pollinations' authenticated gateway and return
     raw JPEG bytes. Secret (sk_) keys are server-side and not subject to the
     rate limits of the old free, keyless endpoint."""
-    if not settings.POLLINATIONS_API_KEY:
+    api_key = get_api_key("pollinations")
+    if not api_key:
         raise ImageGenerationError("POLLINATIONS_API_KEY is not configured")
 
     encoded_prompt = urllib.parse.quote(image_prompt[:2000])
     url = f"https://gen.pollinations.ai/image/{encoded_prompt}"
-    headers = {"Authorization": f"Bearer {settings.POLLINATIONS_API_KEY}"}
+    headers = {"Authorization": f"Bearer {api_key}"}
 
     last_error: Exception | None = None
     async with httpx.AsyncClient(timeout=120) as client:

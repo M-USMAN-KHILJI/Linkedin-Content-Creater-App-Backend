@@ -37,8 +37,14 @@ def find_quote(text: str, quote: str) -> str | None:
 
     first = haystack.count(" ", 0, position)
     start = max(0, words[first].start() - CONTEXT_CHARS)
-    end = words[first + len(wanted) - 1].end() + CONTEXT_CHARS
+    end = _sentence_end(text, words[first + len(wanted) - 1].end() + CONTEXT_CHARS)
     return re.sub(r"\s+", " ", text[start:end]).strip()
+
+
+def _sentence_end(text: str, position: int) -> int:
+    """Move `position` forward to the end of its sentence, so a result is never cut in half."""
+    end = re.compile(r"[.!?](?=\s|$)|\n\s*\n").search(text, position, position + CONTEXT_CHARS)
+    return end.end() if end else position
 
 
 def find_date(text: str, day: date) -> str | None:

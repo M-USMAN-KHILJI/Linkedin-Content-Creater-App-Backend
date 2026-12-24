@@ -52,6 +52,12 @@ def create_refresh_token(user_id: str) -> str:
     )
 
 
+def create_admin_token() -> str:
+    return _create_token(
+        settings.ADMIN_EMAIL, timedelta(minutes=settings.ADMIN_TOKEN_EXPIRE_MINUTES), "admin"
+    )
+
+
 def decode_token(token: str) -> dict[str, Any]:
     """Raises jwt.PyJWTError (or a subclass) if the token is invalid or expired."""
     return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])

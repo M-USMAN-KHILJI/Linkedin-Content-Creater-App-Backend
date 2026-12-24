@@ -23,6 +23,7 @@ def mocks(monkeypatch):
         create=AsyncMock(side_effect=lambda _db, post: post),
         notify=AsyncMock(),
     )
+    monkeypatch.setattr(service, "load_saved_keys", AsyncMock())
     monkeypatch.setattr(service, "create_draft", mocks.draft)
     monkeypatch.setattr(service, "generate_post_image", mocks.image)
     monkeypatch.setattr(service, "notify", mocks.notify)
